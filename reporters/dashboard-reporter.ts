@@ -26,8 +26,9 @@ class DashboardReporter implements Reporter {
 
   constructor(options: DashboardReporterOptions) {
     this.options = options;
-    this.dashboardUrl =
-      options.dashboardUrl || process.env.DASHBOARD_URL || 'http://localhost:3000';
+    this.dashboardUrl = (
+      options.dashboardUrl || process.env.DASHBOARD_URL || 'http://localhost:3000'
+    ).replace(/\/+$/, '');
     this.apiKey = options.apiKey || process.env.INGEST_API_KEY;
   }
 

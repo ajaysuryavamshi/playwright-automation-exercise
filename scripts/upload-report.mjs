@@ -13,7 +13,7 @@ const defaultSlug = (
   .replace(/[^a-z0-9]+/g, '-')
   .replace(/^-+|-+$/g, '');
 
-const DASHBOARD_URL = process.env.DASHBOARD_URL || 'http://localhost:3000';
+const DASHBOARD_URL = (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const INGEST_API_KEY = process.env.INGEST_API_KEY;
 const PROJECT_SLUG = process.env.PROJECT_SLUG || defaultSlug;
 const PROJECT_NAME =

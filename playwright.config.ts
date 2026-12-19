@@ -34,8 +34,12 @@ const reporters: ReporterDescription[] = [
     {
       projectSlug,
       projectName,
-      env: process.env.TEST_ENV || 'local',
-      branch: process.env.GIT_BRANCH || 'main',
+      env: process.env.TEST_ENV || (process.env.CI ? 'ci' : 'local'),
+      branch:
+        process.env.GIT_BRANCH ||
+        process.env.GITHUB_HEAD_REF ||
+        process.env.GITHUB_REF_NAME ||
+        'main',
       reportPath: 'test-results/results.json',
     },
   ],

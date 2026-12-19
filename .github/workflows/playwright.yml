@@ -37,6 +37,10 @@ jobs:
         env:
           TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
           TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+          INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
+          TEST_ENV: ci
+          GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
