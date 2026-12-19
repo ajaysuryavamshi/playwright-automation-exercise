@@ -105,7 +105,7 @@ test.describe('Automation Exercise - Login & Signup Page', () => {
     expect(hasTypeMismatch).toBe(true);
   });
 
-  test.only('TC10 - should navigate to account information page for a new signup email', async ({ page }) => {
+  test('TC10 - should navigate to account information page for a new signup email', async ({ page }) => {
     const uniqueEmail = `pw-test-${Date.now()}@example.com`;
     await page.locator('[data-qa="signup-name"]').fill('Playwright Test User');
     await page.locator('[data-qa="signup-email"]').fill(uniqueEmail);
@@ -138,5 +138,73 @@ test.describe('Automation Exercise - Login & Signup Page', () => {
     await expect(page.getByText(/logged in as/i)).toBeVisible();
     await page.getByRole('link', { name: /logout/i }).click();
     await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('TC13 - should complete end-to-end user signup and delete the account', async ({ page }) => {
+    const user = {
+      name: 'Playwright Test User',
+      email: `pw-e2e-${Date.now()}@example.com`,
+      password: 'TestPassword123!',
+      day: '15',
+      month: 'May',
+      year: '1995',
+      firstName: 'Playwright',
+      lastName: 'Tester',
+      company: 'Test Corp',
+      address1: '123 Automation Way',
+      address2: 'Suite 400',
+      country: 'United States',
+      state: 'California',
+      city: 'San Francisco',
+      zipcode: '94105',
+      mobileNumber: '5551234567',
+    };
+
+    // Step 1: Initial Signup form on /login
+    await page.locator('[data-qa="signup-name"]').fill(user.name);
+    await page.locator('[data-qa="signup-email"]').fill(user.email);
+    await page.locator('[data-qa="signup-button"]').click();
+
+    await expect(page).toHaveURL(/\/signup$/);
+    await expect(page.getByText(/enter account information/i)).toBeVisible();
+    await expect(page.locator('[data-qa="name"]')).toHaveValue(user.name);
+    await expect(page.locator('[data-qa="email"]')).toHaveValue(user.email);
+
+    // Step 2: Account & Address Information form
+    await page.locator('#id_gender1').check();
+    await page.locator('[data-qa="password"]').fill(user.password);
+    await page.locator('[data-qa="days"]').selectOption(user.day);
+    await page.locator('[data-qa="months"]').selectOption({ label: user.month });
+    await page.locator('[data-qa="years"]').selectOption(user.year);
+
+    await page.locator('#newsletter').check();
+    await page.locator('#optin').check();
+
+    await page.locator('[data-qa="first_name"]').fill(user.firstName);
+    await page.locator('[data-qa="last_name"]').fill(user.lastName);
+    await page.locator('[data-qa="company"]').fill(user.company);
+    await page.locator('[data-qa="address"]').fill(user.address1);
+    await page.locator('[data-qa="address2"]').fill(user.address2);
+    await page.locator('[data-qa="country"]').selectOption(user.country);
+    await page.locator('[data-qa="state"]').fill(user.state);
+    await page.locator('[data-qa="city"]').fill(user.city);
+    await page.locator('[data-qa="zipcode"]').fill(user.zipcode);
+    await page.locator('[data-qa="mobile_number"]').fill(user.mobileNumber);
+
+    await page.locator('[data-qa="create-account"]').click();
+
+    // Step 3: Verify account creation and active session
+    await expect(page).toHaveURL(/\/account_created$/);
+    await expect(page.locator('[data-qa="account-created"]')).toContainText(/account created!/i);
+    await page.locator('[data-qa="continue-button"]').click();
+
+    await expect(page.getByText(`Logged in as ${user.name}`)).toBeVisible();
+
+    // Step 4: Clean up by deleting the created test account
+    await page.getByRole('link', { name: /delete account/i }).click();
+    await expect(page).toHaveURL(/\/delete_account$/);
+    await expect(page.locator('[data-qa="account-deleted"]')).toContainText(/account deleted!/i);
+    await page.locator('[data-qa="continue-button"]').click();
+    await expect(page).toHaveURL(/\/$/);
   });
 });
