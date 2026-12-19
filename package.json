@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "playwright test --headed",
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
     "test:login": "playwright test tests/login.spec.ts --headed"
   },
   "keywords": [],
