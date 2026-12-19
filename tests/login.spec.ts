@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { TestDataGenerator } from '../utils/testDataGenerator';
 
 const testUserEmail = process.env.TEST_USER_EMAIL;
 const testUserPassword = process.env.TEST_USER_PASSWORD;
@@ -39,7 +40,7 @@ test.describe('Automation Exercise - Login & Signup Page', () => {
   });
 
   test('TC04 - should prevent login submission when password is empty', async ({ page }) => {
-    await page.locator('[data-qa="login-email"]').fill('user@example.com');
+    await page.locator('[data-qa="login-email"]').fill(TestDataGenerator.generateEmail());
     await page.locator('[data-qa="login-button"]').click();
 
     await expect(page).toHaveURL(/\/login$/);
@@ -51,8 +52,8 @@ test.describe('Automation Exercise - Login & Signup Page', () => {
 
   test('TC05 - should prevent login submission with invalid email format', async ({ page }) => {
     const emailInput = page.locator('[data-qa="login-email"]');
-    await emailInput.fill('invalid-email');
-    await page.locator('[data-qa="login-password"]').fill('SomePassword123!');
+    await emailInput.fill(TestDataGenerator.generateInvalidEmail());
+    await page.locator('[data-qa="login-password"]').fill(TestDataGenerator.generatePassword());
     await page.locator('[data-qa="login-button"]').click();
 
     await expect(page).toHaveURL(/\/login$/);
@@ -63,8 +64,8 @@ test.describe('Automation Exercise - Login & Signup Page', () => {
   });
 
   test('TC06 - should show error message for incorrect login credentials', async ({ page }) => {
-    await page.locator('[data-qa="login-email"]').fill('nonexistent-playwright-user@example.com');
-    await page.locator('[data-qa="login-password"]').fill('WrongPassword123!');
+    await page.locator('[data-qa="login-email"]').fill(TestDataGenerator.generateEmail('nonexistent'));
+    await page.locator('[data-qa="login-password"]').fill(TestDataGenerator.generatePassword());
     await page.locator('[data-qa="login-button"]').click();
 
     await expect(page).toHaveURL(/\/login$/);
@@ -82,7 +83,7 @@ test.describe('Automation Exercise - Login & Signup Page', () => {
   });
 
   test('TC08 - should prevent signup submission when email is empty', async ({ page }) => {
-    await page.locator('[data-qa="signup-name"]').fill('Playwright User');
+    await page.locator('[data-qa="signup-name"]').fill(TestDataGenerator.generateFullName());
     await page.locator('[data-qa="signup-button"]').click();
 
     await expect(page).toHaveURL(/\/login$/);
@@ -94,8 +95,8 @@ test.describe('Automation Exercise - Login & Signup Page', () => {
 
   test('TC09 - should prevent signup submission with invalid email format', async ({ page }) => {
     const signupEmailInput = page.locator('[data-qa="signup-email"]');
-    await page.locator('[data-qa="signup-name"]').fill('Playwright User');
-    await signupEmailInput.fill('not-an-email');
+    await page.locator('[data-qa="signup-name"]').fill(TestDataGenerator.generateFullName());
+    await signupEmailInput.fill(TestDataGenerator.generateInvalidEmail());
     await page.locator('[data-qa="signup-button"]').click();
 
     await expect(page).toHaveURL(/\/login$/);
@@ -106,8 +107,9 @@ test.describe('Automation Exercise - Login & Signup Page', () => {
   });
 
   test('TC10 - should navigate to account information page for a new signup email', async ({ page }) => {
-    const uniqueEmail = `pw-test-${Date.now()}@example.com`;
-    await page.locator('[data-qa="signup-name"]').fill('Playwright Test User');
+    const name = TestDataGenerator.generateFullName();
+    const uniqueEmail = TestDataGenerator.generateEmail();
+    await page.locator('[data-qa="signup-name"]').fill(name);
     await page.locator('[data-qa="signup-email"]').fill(uniqueEmail);
     await page.locator('[data-qa="signup-button"]').click();
 
@@ -118,7 +120,7 @@ test.describe('Automation Exercise - Login & Signup Page', () => {
   test('TC11 - should show error when signing up with an existing email', async ({ page }) => {
     test.skip(!testUserEmail, 'Set TEST_USER_EMAIL to an existing account email to run this test.');
 
-    await page.locator('[data-qa="signup-name"]').fill('Existing User');
+    await page.locator('[data-qa="signup-name"]').fill(TestDataGenerator.generateFullName());
     await page.locator('[data-qa="signup-email"]').fill(testUserEmail!);
     await page.locator('[data-qa="signup-button"]').click();
 
@@ -141,24 +143,7 @@ test.describe('Automation Exercise - Login & Signup Page', () => {
   });
 
   test('TC13 - should complete end-to-end user signup and delete the account', async ({ page }) => {
-    const user = {
-      name: 'Playwright Test User',
-      email: `pw-e2e-${Date.now()}@example.com`,
-      password: 'TestPassword123!',
-      day: '15',
-      month: 'May',
-      year: '1995',
-      firstName: 'Playwright',
-      lastName: 'Tester',
-      company: 'Test Corp',
-      address1: '123 Automation Way',
-      address2: 'Suite 400',
-      country: 'United States',
-      state: 'California',
-      city: 'San Francisco',
-      zipcode: '94105',
-      mobileNumber: '5551234567',
-    };
+    const user = TestDataGenerator.generateUser();
 
     // Step 1: Initial Signup form on /login
     await page.locator('[data-qa="signup-name"]').fill(user.name);
@@ -171,7 +156,8 @@ test.describe('Automation Exercise - Login & Signup Page', () => {
     await expect(page.locator('[data-qa="email"]')).toHaveValue(user.email);
 
     // Step 2: Account & Address Information form
-    await page.locator('#id_gender1').check();
+    const genderRadio = user.title === 'Mr' ? '#id_gender1' : '#id_gender2';
+    await page.locator(genderRadio).check();
     await page.locator('[data-qa="password"]').fill(user.password);
     await page.locator('[data-qa="days"]').selectOption(user.day);
     await page.locator('[data-qa="months"]').selectOption({ label: user.month });
