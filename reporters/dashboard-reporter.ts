@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import type {
   Reporter,
   FullConfig,
@@ -76,21 +78,76 @@ class DashboardReporter implements Reporter {
       headers: this.headers(),
       body: JSON.stringify({ events: batch }),
     })
-      .then(async (res) => {
+      .then((res) => {
         if (!res.ok) {
-          console.error(
-            '[DashboardReporter] Batch upload failed:',
-            res.status,
-            await res.text()
-          );
+          console.error('[DashboardReporter] Batch upload failed:', res.status);
         }
       })
-
       .catch((err) => {
         console.error('[DashboardReporter] Error sending batch:', err);
       });
 
     this.inFlight.push(req);
+  }
+
+  private async uploadArtifacts(
+    runId: string,
+    testTitle: string,
+    browser: string,
+    result: TestResult
+  ) {
+    if (!result.attachments?.length) return;
+
+    for (const att of result.attachments) {
+      if (!att.path || !fs.existsSync(att.path)) continue;
+
+      const contentType = att.contentType || 'application/octet-stream';
+      const kind = contentType.startsWith('image/')
+        ? 'screenshot'
+        : contentType.startsWith('video/')
+          ? 'video'
+          : att.name.includes('trace') || att.path.endsWith('.zip')
+            ? 'trace'
+            : 'other';
+
+      const stats = fs.statSync(att.path);
+      const fileName = path.basename(att.path);
+
+      try {
+        const signRes = await fetch(`${this.dashboardUrl}/api/runs/${runId}/artifacts`, {
+          method: 'POST',
+          headers: this.headers(),
+          body: JSON.stringify({
+            testTitle,
+            browser,
+            kind,
+            fileName,
+            contentType,
+            sizeBytes: stats.size,
+          }),
+        });
+
+        if (!signRes.ok) {
+          console.error('[DashboardReporter] Artifact sign failed:', signRes.status, fileName);
+          continue;
+        }
+
+        const { uploadUrl } = await signRes.json();
+        const buffer = fs.readFileSync(att.path);
+
+        const putRes = await fetch(uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': contentType },
+          body: buffer,
+        });
+
+        if (!putRes.ok) {
+          console.error('[DashboardReporter] Artifact PUT failed:', putRes.status, fileName);
+        }
+      } catch (err) {
+        console.error('[DashboardReporter] Error uploading artifact:', fileName, err);
+      }
+    }
   }
 
   async onBegin(config: FullConfig, suite: Suite) {
@@ -151,10 +208,14 @@ class DashboardReporter implements Reporter {
             ? 'skipped'
             : 'failed';
 
+    const specFile = test.location.file.split('/').pop() || test.location.file;
+    const testTitle = test.titlePath().slice(2).join(' › ');
+    const browser = test.parent.project()?.name || 'default';
+
     this.queue.push({
-      specFile: test.location.file.split('/').pop() || test.location.file,
-      testTitle: test.titlePath().slice(2).join(' › '),
-      browser: test.parent.project()?.name || 'default',
+      specFile,
+      testTitle,
+      browser,
       status,
       retryCount: result.retry,
       durationMs: result.duration,
@@ -165,6 +226,10 @@ class DashboardReporter implements Reporter {
 
     if (this.queue.length >= this.batchSize) {
       this.flush();
+    }
+
+    if (status === 'failed' || status === 'flaky') {
+      this.inFlight.push(this.uploadArtifacts(this.runId, testTitle, browser, result));
     }
   }
 
@@ -180,6 +245,8 @@ class DashboardReporter implements Reporter {
     while (this.queue.length > 0) {
       this.flush();
     }
+
+    // Wait for both event batches and artifact uploads to complete
     await Promise.allSettled(this.inFlight);
 
     const finalStatus = result.status === 'passed' ? 'passed' : 'failed';
