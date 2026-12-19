@@ -163,6 +163,23 @@ class DashboardReporter implements Reporter {
       return;
     }
 
+    const commitSha =
+      process.env.GITHUB_SHA ||
+      process.env.CI_COMMIT_SHA ||
+      undefined;
+
+    const triggeredBy =
+      process.env.GITHUB_ACTOR ||
+      process.env.GITLAB_USER_LOGIN ||
+      process.env.USER ||
+      undefined;
+
+    const ciRunUrl =
+      process.env.CI_RUN_URL ||
+      (process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && process.env.GITHUB_RUN_ID
+        ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
+        : process.env.CI_PIPELINE_URL || undefined);
+
     try {
       const res = await fetch(`${this.dashboardUrl}/api/runs/start`, {
         method: 'POST',
@@ -176,6 +193,9 @@ class DashboardReporter implements Reporter {
           runKey: this.runKey,
           shardIndex: this.shardIndex,
           shardTotal: this.shardTotal,
+          commitSha,
+          triggeredBy,
+          ciRunUrl,
         }),
       });
 
