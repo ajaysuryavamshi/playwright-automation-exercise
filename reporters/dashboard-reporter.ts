@@ -44,6 +44,7 @@ interface QueuedEvent {
   metadata?: TestMetadata;
   workerIndex?: number;
   startedAt?: string;
+  apiLogs?: unknown[];
 }
 
 const ALLOWED_METADATA_KEYS = new Set([
@@ -55,6 +56,9 @@ const ALLOWED_METADATA_KEYS = new Set([
   'epic',
   'issue',
 ]);
+
+const SECRET_KEY_RE =
+  /password|passwd|secret|token|authorization|cookie|set-cookie|api[-_]?key|otp|pin|cvv|ssn|client[-_]?secret/i;
 
 class DashboardReporter implements Reporter {
   private options: DashboardReporterOptions;
@@ -90,6 +94,47 @@ class DashboardReporter implements Reporter {
       'Content-Type': 'application/json',
       'x-api-key': this.apiKey || '',
     };
+  }
+
+  private redact(value: unknown): unknown {
+    if (typeof value === 'string') {
+      const masked = value
+        .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer ***REDACTED***')
+        .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '***REDACTED_JWT***');
+      return masked.length > 10_000 ? `${masked.slice(0, 10_000)}...[truncated]` : masked;
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) => this.redact(item));
+    }
+    if (value && typeof value === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value)) {
+        out[k] = SECRET_KEY_RE.test(k) ? '***REDACTED***' : this.redact(v);
+      }
+      return out;
+    }
+    return value;
+  }
+
+  private extractApiLogs(result: TestResult): unknown[] | undefined {
+    const logs: unknown[] = [];
+
+    for (const att of result.attachments || []) {
+      if (att.name !== 'api-log') continue;
+      try {
+        const raw = att.body
+          ? att.body.toString('utf-8')
+          : att.path && fs.existsSync(att.path)
+            ? fs.readFileSync(att.path, 'utf-8')
+            : null;
+        if (!raw) continue;
+        logs.push(this.redact(JSON.parse(raw)));
+      } catch {
+        // Ignore malformed api-log attachment
+      }
+    }
+
+    return logs.length > 0 ? logs.slice(0, 50) : undefined;
   }
 
   private extractMetadata(test: TestCase, result: TestResult): TestMetadata | undefined {
@@ -136,6 +181,7 @@ class DashboardReporter implements Reporter {
     if (!result.attachments?.length) return;
 
     for (const att of result.attachments) {
+      if (att.name === 'api-log') continue;
       if (!att.path || !fs.existsSync(att.path)) continue;
 
       const contentType = att.contentType || 'application/octet-stream';
@@ -269,6 +315,7 @@ class DashboardReporter implements Reporter {
     const testTitle = test.titlePath().slice(2).join(' › ');
     const browser = test.parent.project()?.name || 'default';
     const metadata = this.extractMetadata(test, result);
+    const apiLogs = this.extractApiLogs(result);
 
     this.queue.push({
       specFile,
@@ -283,6 +330,7 @@ class DashboardReporter implements Reporter {
       metadata,
       workerIndex: result.workerIndex,
       startedAt: result.startTime ? result.startTime.toISOString() : undefined,
+      apiLogs,
     });
 
     if (this.queue.length >= this.batchSize) {
