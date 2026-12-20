@@ -21,6 +21,16 @@ interface DashboardReporterOptions {
   flushIntervalMs?: number;
 }
 
+interface TestMetadata {
+  owner?: string;
+  priority?: string;
+  severity?: string;
+  feature?: string;
+  story?: string;
+  epic?: string;
+  issue?: string;
+}
+
 interface QueuedEvent {
   specFile: string;
   testTitle: string;
@@ -31,7 +41,18 @@ interface QueuedEvent {
   errorMessage: string | null;
   stackTrace: string | null;
   shardIndex?: number;
+  metadata?: TestMetadata;
 }
+
+const ALLOWED_METADATA_KEYS = new Set([
+  'owner',
+  'priority',
+  'severity',
+  'feature',
+  'story',
+  'epic',
+  'issue',
+]);
 
 class DashboardReporter implements Reporter {
   private options: DashboardReporterOptions;
@@ -67,6 +88,20 @@ class DashboardReporter implements Reporter {
       'Content-Type': 'application/json',
       'x-api-key': this.apiKey || '',
     };
+  }
+
+  private extractMetadata(test: TestCase, result: TestResult): TestMetadata | undefined {
+    const metadata: Record<string, string> = {};
+    const annotations = [...(test.annotations || []), ...(result.annotations || [])];
+
+    for (const ann of annotations) {
+      const key = ann.type.toLowerCase();
+      if (ALLOWED_METADATA_KEYS.has(key) && ann.description) {
+        metadata[key] = ann.description;
+      }
+    }
+
+    return Object.keys(metadata).length > 0 ? (metadata as TestMetadata) : undefined;
   }
 
   private flush() {
@@ -231,6 +266,7 @@ class DashboardReporter implements Reporter {
     const specFile = test.location.file.split('/').pop() || test.location.file;
     const testTitle = test.titlePath().slice(2).join(' › ');
     const browser = test.parent.project()?.name || 'default';
+    const metadata = this.extractMetadata(test, result);
 
     this.queue.push({
       specFile,
@@ -242,6 +278,7 @@ class DashboardReporter implements Reporter {
       errorMessage: result.error?.message || null,
       stackTrace: result.error?.stack || null,
       shardIndex: this.shardIndex,
+      metadata,
     });
 
     if (this.queue.length >= this.batchSize) {
