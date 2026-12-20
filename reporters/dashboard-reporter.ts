@@ -42,6 +42,8 @@ interface QueuedEvent {
   stackTrace: string | null;
   shardIndex?: number;
   metadata?: TestMetadata;
+  workerIndex?: number;
+  startedAt?: string;
 }
 
 const ALLOWED_METADATA_KEYS = new Set([
@@ -279,6 +281,8 @@ class DashboardReporter implements Reporter {
       stackTrace: result.error?.stack || null,
       shardIndex: this.shardIndex,
       metadata,
+      workerIndex: result.workerIndex,
+      startedAt: result.startTime ? result.startTime.toISOString() : undefined,
     });
 
     if (this.queue.length >= this.batchSize) {
