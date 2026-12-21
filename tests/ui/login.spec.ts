@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { TestDataGenerator } from '../utils/testDataGenerator';
+import { TestDataGenerator } from '../../utils/testDataGenerator';
 
 const testUserEmail = process.env.TEST_USER_EMAIL;
 const testUserPassword = process.env.TEST_USER_PASSWORD;

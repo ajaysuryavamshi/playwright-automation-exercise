@@ -83,17 +83,31 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: /.*\.api\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
     },
 
     {
       name: 'firefox',
+      testIgnore: /.*\.api\.spec\.ts/,
       use: { ...devices['Desktop Firefox'] },
     },
 
     {
       name: 'webkit',
+      testIgnore: /.*\.api\.spec\.ts/,
       use: { ...devices['Desktop Safari'] },
+    },
+
+    {
+      name: 'api',
+      testMatch: /.*\.api\.spec\.ts/,
+      use: {
+        baseURL: 'https://automationexercise.com',
+        extraHTTPHeaders: {
+          Accept: 'application/json',
+        },
+      },
     },
 
     /* Test against mobile viewports. */
