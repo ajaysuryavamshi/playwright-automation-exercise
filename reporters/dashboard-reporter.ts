@@ -17,6 +17,7 @@ interface DashboardReporterOptions {
   env?: string;
   branch?: string;
   runKey?: string;
+  allureReportUrl?: string;
   batchSize?: number;
   flushIntervalMs?: number;
 }
@@ -67,6 +68,7 @@ class DashboardReporter implements Reporter {
   private runId?: string;
   private startedAt = Date.now();
   private runKey?: string;
+  private allureReportUrl?: string;
   private shardIndex?: number;
   private shardTotal = 1;
   private batchSize: number;
@@ -85,6 +87,10 @@ class DashboardReporter implements Reporter {
       process.env.CI_RUN_KEY ||
       process.env.GITHUB_RUN_ID ||
       process.env.CI_PIPELINE_ID;
+    this.allureReportUrl =
+      options.allureReportUrl ||
+      process.env.ALLURE_REPORT_URL ||
+      undefined;
     this.batchSize = options.batchSize ?? 10;
     this.flushIntervalMs = options.flushIntervalMs ?? 2500;
   }
@@ -279,6 +285,7 @@ class DashboardReporter implements Reporter {
           commitSha,
           triggeredBy,
           ciRunUrl,
+          ...(this.allureReportUrl ? { allureReportUrl: this.allureReportUrl } : {}),
         }),
       });
 
@@ -292,6 +299,9 @@ class DashboardReporter implements Reporter {
       console.log(
         `[DashboardReporter] Live run started (shard ${this.shardIndex ?? 1}/${this.shardTotal}) -> ${this.dashboardUrl}/runs/${this.runId}`
       );
+      if (this.allureReportUrl) {
+        console.log(`[DashboardReporter] Allure report URL -> ${this.allureReportUrl}`);
+      }
 
       this.flushTimer = setInterval(() => this.flush(), this.flushIntervalMs);
     } catch (err) {
@@ -370,6 +380,7 @@ class DashboardReporter implements Reporter {
           durationMs,
           shardIndex: this.shardIndex,
           shardTotal: this.shardTotal,
+          ...(this.allureReportUrl ? { allureReportUrl: this.allureReportUrl } : {}),
         }),
       });
 

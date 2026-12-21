@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -26,6 +26,56 @@ jobs:
           node-version: 24
           cache: npm
 
+      - name: Compute Allure Pages URLs
+        id: pages
+        env:
+          CAN_PUBLISH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [ "$CAN_PUBLISH" = "true" ]; then
+            OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+            REPO="${GITHUB_REPOSITORY#*/}"
+            PAGES_BASE_URL="https://${OWNER}.github.io/${REPO}"
+            ALLURE_REPORT_URL="${PAGES_BASE_URL}/runs/${{ github.run_id }}/"
+            {
+              echo "can_publish=true"
+              echo "pages_base_url=${PAGES_BASE_URL}"
+              echo "allure_report_url=${ALLURE_REPORT_URL}"
+              echo "report_name=Playwright Automation Exercise #${{ github.run_number }}"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "can_publish=false"
+              echo "pages_base_url="
+              echo "allure_report_url="
+              echo "report_name=Playwright Automation Exercise #${{ github.run_number }}"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore Allure history from gh-pages
+        if: ${{ steps.pages.outputs.can_publish == 'true' }}
+        run: |
+          GH_PAGES_DIR="${{ runner.temp }}/gh-pages"
+          ORIGIN_URL="$(git config --get remote.origin.url)"
+          AUTH_HEADER="$(git config --local --get "http.${GITHUB_SERVER_URL}/.extraheader" || true)"
+          rm -rf "$GH_PAGES_DIR"
+          git_auth() {
+            if [ -n "$AUTH_HEADER" ]; then
+              git -c "http.${GITHUB_SERVER_URL}/.extraheader=${AUTH_HEADER}" "$@"
+            else
+              git "$@"
+            fi
+          }
+          if git_auth ls-remote --exit-code --heads "$ORIGIN_URL" gh-pages >/dev/null 2>&1; then
+            git_auth clone --depth 1 --branch gh-pages "$ORIGIN_URL" "$GH_PAGES_DIR"
+            if [ -f "$GH_PAGES_DIR/history/history.jsonl" ]; then
+              mkdir -p allure-history
+              cp "$GH_PAGES_DIR/history/history.jsonl" allure-history/history.jsonl
+              echo "Restored Allure history from gh-pages."
+            fi
+          else
+            echo "No gh-pages branch yet; starting fresh Allure history."
+          fi
+
       - name: Install dependencies
         run: npm ci
 
@@ -39,10 +89,76 @@ jobs:
           INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
           TEST_ENV: ci
           GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
+          ALLURE_REPORT_URL: ${{ steps.pages.outputs.allure_report_url }}
 
       - name: Generate Allure report
         if: ${{ !cancelled() }}
         run: npm run allure:generate
+        env:
+          ALLURE_HISTORY_BASE_URL: ${{ steps.pages.outputs.allure_report_url }}
+          ALLURE_REPORT_NAME: ${{ steps.pages.outputs.report_name }}
+
+      - name: Publish Allure report to GitHub Pages (gh-pages)
+        if: ${{ !cancelled() && steps.pages.outputs.can_publish == 'true' }}
+        env:
+          GH_PAGES_DIR: ${{ runner.temp }}/gh-pages
+          PAGES_BASE_URL: ${{ steps.pages.outputs.pages_base_url }}
+          ALLURE_REPORT_URL: ${{ steps.pages.outputs.allure_report_url }}
+          ALLURE_REPORT_NAME: ${{ steps.pages.outputs.report_name }}
+          GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
+          MAX_RUNS: "30"
+        run: |
+          ORIGIN_URL="$(git config --get remote.origin.url)"
+          AUTH_HEADER="$(git config --local --get "http.${GITHUB_SERVER_URL}/.extraheader" || true)"
+          git_auth() {
+            if [ -n "$AUTH_HEADER" ]; then
+              git -c "http.${GITHUB_SERVER_URL}/.extraheader=${AUTH_HEADER}" "$@"
+            else
+              git "$@"
+            fi
+          }
+
+          publish_attempt() {
+            rm -rf "$GH_PAGES_DIR"
+            if git_auth ls-remote --exit-code --heads "$ORIGIN_URL" gh-pages >/dev/null 2>&1; then
+              git_auth clone --depth 1 --branch gh-pages "$ORIGIN_URL" "$GH_PAGES_DIR"
+            else
+              mkdir -p "$GH_PAGES_DIR"
+              git -C "$GH_PAGES_DIR" init -b gh-pages
+              git -C "$GH_PAGES_DIR" remote add origin "$ORIGIN_URL"
+            fi
+
+            node scripts/publish-allure-pages.mjs
+
+            git -C "$GH_PAGES_DIR" config user.name "github-actions[bot]"
+            git -C "$GH_PAGES_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C "$GH_PAGES_DIR" add -A
+            if git -C "$GH_PAGES_DIR" diff --cached --quiet; then
+              echo "No changes to publish to gh-pages."
+              return 0
+            fi
+            git -C "$GH_PAGES_DIR" commit -m "Publish Allure report for run #${{ github.run_number }} (${{ github.run_id }})"
+            if [ -n "$AUTH_HEADER" ]; then
+              git -C "$GH_PAGES_DIR" -c "http.${GITHUB_SERVER_URL}/.extraheader=${AUTH_HEADER}" push origin gh-pages
+            else
+              git -C "$GH_PAGES_DIR" push origin gh-pages
+            fi
+          }
+
+          for attempt in 1 2 3; do
+            if publish_attempt; then
+              {
+                echo "### Allure Report"
+                echo "- **This execution:** ${ALLURE_REPORT_URL}"
+                echo "- **Latest report:** ${PAGES_BASE_URL}/latest/"
+                echo "- **Execution history:** ${PAGES_BASE_URL}/"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Push attempt ${attempt} failed; retrying..."
+            sleep 3
+          done
+          exit 1
 
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
