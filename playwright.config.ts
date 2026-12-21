@@ -29,6 +29,7 @@ const reporters: ReporterDescription[] = [
   ['list'],
   ['html', { open: 'never' }],
   ['json', { outputFile: 'test-results/results.json' }],
+  ['allure-playwright', { resultsDir: 'allure-results' }],
   [
     './reporters/dashboard-reporter.ts',
     {

@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "strict": true
   },
-  "exclude": ["node_modules", "playwright-report", "test-results"]
+  "exclude": ["node_modules", "playwright-report", "test-results", "allure-report", "allure-results"]
 }
