@@ -1,0 +1,33 @@
+# Dependencies (installed cleanly inside the image via npm ci)
+node_modules
+
+# Version control & CI metadata
+.git
+.gitignore
+.github
+.vscode
+
+# Local environment files / secrets
+.env
+.env.*
+
+# Playwright outputs & caches
+test-results
+playwright-report
+blob-report
+playwright/.cache
+playwright/.auth
+
+# Allure outputs & history
+allure-results
+allure-report
+allure-history
+
+# Docker files
+Dockerfile
+.dockerignore
+docker-compose*.yml
+
+# OS & logs
+.DS_Store
+*.log

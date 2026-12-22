@@ -1,0 +1,112 @@
+x-playwright-base: &playwright-base
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: playwright-automation-exercise:latest
+  # Reaps zombie browser processes cleanly inside the container
+  init: true
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    HEADLESS: ${HEADLESS:-true}
+    CI: ${CI:-}
+    TEST_ENV: ${TEST_ENV:-docker}
+    GIT_BRANCH: ${GIT_BRANCH:-main}
+  # Allows reaching a dashboard running on the host via http://host.docker.internal:3000
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  # Persist reports, test artifacts, and Allure 3 trend history on the host.
+  # On Linux, pre-create these dirs owned by UID 1001 (pwuser) if needed.
+  volumes:
+    - ./playwright-report:/app/playwright-report
+    - ./test-results:/app/test-results
+    - ./allure-results:/app/allure-results
+    - ./allure-report:/app/allure-report
+    - ./allure-history:/app/allure-history
+
+services:
+  # Default full suite (chromium, firefox, webkit, api)
+  # Usage: docker compose run --rm tests
+  tests:
+    <<: *playwright-base
+    # Recommended by Playwright to prevent Chromium/Firefox /dev/shm crashes.
+    # On restricted hosts that disallow ipc: host, remove it and set: shm_size: "2gb"
+    ipc: host
+    command: ["npm", "test"]
+    deploy:
+      resources:
+        limits:
+          cpus: "${DOCKER_CPUS:-2}"
+          memory: "${DOCKER_MEM:-4g}"
+
+  # Browser UI suites only (chromium, firefox, webkit)
+  # Usage: docker compose --profile ui up --exit-code-from ui
+  #    or: docker compose run --rm ui npx playwright test --project=chromium
+  ui:
+    <<: *playwright-base
+    profiles: ["ui"]
+    ipc: host
+    command: ["npm", "run", "test:ui"]
+    deploy:
+      resources:
+        limits:
+          cpus: "${DOCKER_CPUS:-2}"
+          memory: "${DOCKER_MEM:-4g}"
+
+  # API suite only (no browser launch required)
+  # Usage: docker compose --profile api up --exit-code-from api
+  #    or: docker compose run --rm api
+  api:
+    <<: *playwright-base
+    profiles: ["api"]
+    command: ["npm", "run", "test:api"]
+    deploy:
+      resources:
+        limits:
+          cpus: "${DOCKER_API_CPUS:-1}"
+          memory: "${DOCKER_API_MEM:-1g}"
+
+  # Generate Allure 3 report from mounted allure-results (updates allure-history/history.jsonl)
+  # Usage: docker compose run --rm allure
+  allure:
+    <<: *playwright-base
+    profiles: ["allure"]
+    command: ["npm", "run", "allure:generate"]
+    deploy:
+      resources:
+        limits:
+          cpus: "${DOCKER_ALLURE_CPUS:-1}"
+          memory: "${DOCKER_ALLURE_MEM:-2g}"
+
+  # Serve Allure report (serves ./allure-report if present, else generates temporarily from ./allure-results)
+  # Usage: docker compose --profile allure-view up
+  #    or: docker compose run --rm --service-ports allure-view
+  allure-view:
+    <<: *playwright-base
+    profiles: ["allure-view"]
+    command: ["npx", "allure", "serve", "--host", "0.0.0.0", "--port", "5050"]
+    ports:
+      - "${ALLURE_PORT:-5050}:5050"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "${DOCKER_ALLURE_VIEW_MEM:-1g}"
+
+  # Serve Playwright HTML report on http://localhost:9323
+  # Usage: docker compose --profile report up
+  #    or: docker compose run --rm --service-ports report
+  report:
+    <<: *playwright-base
+    profiles: ["report"]
+    volumes:
+      - ./playwright-report:/app/playwright-report:ro
+    command: ["npx", "playwright", "show-report", "playwright-report", "--host", "0.0.0.0", "--port", "9323"]
+    ports:
+      - "${REPORT_PORT:-9323}:9323"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "512m"

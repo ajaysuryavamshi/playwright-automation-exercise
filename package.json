@@ -11,7 +11,15 @@
     "test:login": "playwright test tests/ui/login.spec.ts --headed",
     "allure:generate": "allure generate allure-results --clean -o allure-report",
     "allure:open": "allure open allure-report",
-    "allure:serve": "allure serve allure-results"
+    "allure:serve": "allure serve allure-results",
+    "docker:build": "docker compose build",
+    "docker:test": "docker compose run --rm tests",
+    "docker:test:ui": "docker compose run --rm ui",
+    "docker:test:api": "docker compose run --rm api",
+    "docker:allure": "docker compose run --rm allure",
+    "docker:allure:serve": "docker compose run --rm --service-ports allure-view",
+    "docker:report": "docker compose run --rm --service-ports report",
+    "docker:clean": "docker compose --profile '*' down --remove-orphans"
   },
   "keywords": [],
   "author": "",

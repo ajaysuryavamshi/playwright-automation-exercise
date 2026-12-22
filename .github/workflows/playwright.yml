@@ -18,6 +18,70 @@ jobs:
   test:
     timeout-minutes: 15
     runs-on: ubuntu-latest
+    # Pre-baked Playwright image pinned to @playwright/test 1.66.1 in package-lock.json
+    # Eliminates `npx playwright install --with-deps` and matches local Docker runs.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      options: --init --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        shardIndex: [1, 2]
+        shardTotal: [2]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Compute Allure Pages URL
+        id: pages
+        env:
+          CAN_PUBLISH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [ "$CAN_PUBLISH" = "true" ]; then
+            OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+            REPO="${GITHUB_REPOSITORY#*/}"
+            echo "allure_report_url=https://${OWNER}.github.io/${REPO}/runs/${{ github.run_id }}/" >> "$GITHUB_OUTPUT"
+          else
+            echo "allure_report_url=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Playwright tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
+        run: npx playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+        env:
+          CI: "true"
+          HEADLESS: "true"
+          ENABLE_BLOB_REPORT: "true"
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+          INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
+          TEST_ENV: ci
+          GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
+          ALLURE_REPORT_URL: ${{ steps.pages.outputs.allure_report_url }}
+
+      - name: Upload blob report shard
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: blob-report-shard-${{ matrix.shardIndex }}
+          path: blob-report/
+          if-no-files-found: warn
+          retention-days: 1
+
+      - name: Upload Allure results shard
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: allure-results-shard-${{ matrix.shardIndex }}
+          path: allure-results/
+          if-no-files-found: warn
+          retention-days: 1
+
+  report:
+    needs: test
+    if: ${{ !cancelled() }}
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
@@ -76,27 +140,43 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Playwright browser
-        run: npx playwright install --with-deps
+      - name: Download blob report shards
+        uses: actions/download-artifact@v5
+        with:
+          path: all-blob-reports
+          pattern: blob-report-shard-*
+          merge-multiple: true
 
-      - name: Run Playwright tests
-        run: npx playwright test
+      - name: Download Allure result shards
+        uses: actions/download-artifact@v5
+        with:
+          path: allure-results
+          pattern: allure-results-shard-*
+          merge-multiple: true
+
+      - name: Merge Playwright blob reports into HTML report
         env:
-          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
-          INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
-          TEST_ENV: ci
-          GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
-          ALLURE_REPORT_URL: ${{ steps.pages.outputs.allure_report_url }}
+          PLAYWRIGHT_HTML_OPEN: never
+        run: |
+          if [ -d all-blob-reports ] && [ -n "$(find all-blob-reports -maxdepth 2 -name '*.zip' -print -quit)" ]; then
+            npx playwright merge-reports --reporter html ./all-blob-reports
+          else
+            echo "No blob reports found to merge."
+          fi
 
       - name: Generate Allure report
-        if: ${{ !cancelled() }}
-        run: npm run allure:generate
+        run: |
+          if [ -d allure-results ] && [ -n "$(find allure-results -mindepth 1 -print -quit)" ]; then
+            npm run allure:generate
+          else
+            echo "No Allure results found to generate report."
+          fi
         env:
           ALLURE_HISTORY_BASE_URL: ${{ steps.pages.outputs.allure_report_url }}
           ALLURE_REPORT_NAME: ${{ steps.pages.outputs.report_name }}
 
       - name: Publish Allure report to GitHub Pages (gh-pages)
-        if: ${{ !cancelled() && steps.pages.outputs.can_publish == 'true' }}
+        if: ${{ steps.pages.outputs.can_publish == 'true' && hashFiles('allure-report/index.html', 'allure-report/awesome/index.html') != '' }}
         env:
           GH_PAGES_DIR: ${{ runner.temp }}/gh-pages
           PAGES_BASE_URL: ${{ steps.pages.outputs.pages_base_url }}
@@ -156,15 +236,15 @@ jobs:
           exit 1
 
       - uses: actions/upload-artifact@v5
-        if: ${{ !cancelled() }}
         with:
           name: playwright-report
           path: playwright-report/
+          if-no-files-found: warn
           retention-days: 14
 
       - uses: actions/upload-artifact@v5
-        if: ${{ !cancelled() }}
         with:
           name: allure-report
           path: allure-report/
+          if-no-files-found: warn
           retention-days: 14
