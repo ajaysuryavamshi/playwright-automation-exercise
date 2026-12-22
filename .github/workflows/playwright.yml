@@ -50,6 +50,7 @@ jobs:
       - name: Run Playwright tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
         run: npx playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
         env:
+          HOME: /root
           CI: "true"
           HEADLESS: "true"
           ENABLE_BLOB_REPORT: "true"
